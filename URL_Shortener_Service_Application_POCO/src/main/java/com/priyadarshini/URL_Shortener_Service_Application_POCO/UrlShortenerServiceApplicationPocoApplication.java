@@ -4,6 +4,7 @@ import com.mongodb.ConnectionString;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -30,8 +31,8 @@ public class UrlShortenerServiceApplicationPocoApplication {
 	}
 
 	@Bean
-	public MongoClient mongoClient() {
-		ConnectionString connectionString = new ConnectionString("mongodb://localhost:27018/url_analytics");
+	public MongoClient mongoClient(@Value("${spring.data.mongodb.uri}") String uri) {
+		ConnectionString connectionString = new ConnectionString(uri);
 		MongoClientSettings mongoClientSettings = MongoClientSettings.builder()
 				.applyConnectionString(connectionString)
 				.build();
@@ -39,8 +40,10 @@ public class UrlShortenerServiceApplicationPocoApplication {
 	}
 
 	@Bean
-	public MongoDatabaseFactory mongoDatabaseFactory(MongoClient mongoClient) {
-		return new SimpleMongoClientDatabaseFactory(mongoClient, "url_analytics");
+	public MongoDatabaseFactory mongoDatabaseFactory(
+			MongoClient mongoClient,
+			@Value("${spring.data.mongodb.database:url_analytics}") String databaseName) {
+		return new SimpleMongoClientDatabaseFactory(mongoClient, databaseName);
 	}
 
 	@Bean

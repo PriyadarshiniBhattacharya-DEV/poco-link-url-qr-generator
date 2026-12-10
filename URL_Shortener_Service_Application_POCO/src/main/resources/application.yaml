@@ -38,7 +38,7 @@ spring:
   data:
     mongodb:
       database: url_analytics
-      uri: mongodb://${MONGO_HOST:localhost}:27018/url_analytics
+      uri: ${SPRING_DATA_MONGODB_URI:mongodb://mongo_admin:mongo_password@localhost:27017/url_analytics?authSource=admin}
 
     # 3. Cache Layer (Redis for fast short-code lookups)
     redis:
