@@ -1,0 +1,91 @@
+server:
+  port: 8080
+
+app:
+  base-url: ${APP_BASE_URL:http://localhost:8080}
+  qr:
+    scan-base-url: ${APP_QR_BASE_URL:http://192.168.176.44:8080}
+  cleanup:
+    cron-token: ${CLEANUP_CRON_TOKEN:local-dev-only-cron-token}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  frontend:
+    reset-url: ${APP_FRONTEND_RESET_URL:http://localhost:5173/reset-password}
+  mail:
+    from: ${MAIL_FROM:no-reply@example.com}
+    password-reset:
+      dev-log-link: ${DEV_LOG_RESET_LINK:false}
+spring:
+  application:
+    name: URL_Shortener_Service_Application_POCO
+
+  # 1. Relational Database (MySQL for users and link metadata)
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:3307/url_shortener_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:rootpassword}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+  # 2. NoSQL Database (MongoDB for high-volume click analytics)
+  data:
+    mongodb:
+      database: url_analytics
+      uri: mongodb://${MONGO_HOST:localhost}:27018/url_analytics
+
+    # 3. Cache Layer (Redis for fast short-code lookups)
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  # 4. Message Broker (Kafka for asynchronous click tracking events)
+  #kafka:
+    #bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    #producer:
+      #key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      #value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    #consumer:
+      #group-id: url-shortener-group
+      #auto-offset-reset: earliest
+      #key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      #value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 2MB
+      max-request-size: 2MB
+
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_APP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          ssl:
+            protocols: TLSv1.2 TLSv1.3
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+# 5. Custom JWT & Security Properties
+jwt:
+  secret: ${JWT_SECRET_KEY:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+  expiration: 86400000 # Token validity in milliseconds
+
+logging:
+  level:
+    root: INFO
+    org.springframework: DEBUG

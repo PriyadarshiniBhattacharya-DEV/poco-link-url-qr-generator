@@ -1,0 +1,13 @@
+target/
+build/
+.git/
+.gitignore
+.dockerignore
+.env
+.env.*
+!.env.example
+*.md
+.DS_Store
+.idea/
+.vscode/
+*.log

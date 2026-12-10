@@ -1,0 +1,147 @@
+package com.priyadarshini.URL_Shortener_Service_Application_POCO.user.service;
+
+import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.entity.PasswordResetToken;
+import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.entity.UserEntity;
+import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.repository.PasswordResetTokenRepository;
+import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.repository.UserRepo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+
+@Service
+public class PasswordResetService {
+
+    private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
+    private static final Duration TOKEN_TTL = Duration.ofMinutes(20);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private final UserRepo userRepository;
+    private final PasswordResetTokenRepository tokenRepository;
+    private final JavaMailSender mailSender;
+    private final PasswordEncoder passwordEncoder;
+
+    @Value("${app.frontend.reset-url}")
+    private String resetUrlBase;
+
+    @Value("${app.mail.from:no-reply@example.com}")
+    private String fromAddress;
+
+    @Value("${spring.mail.username:}")
+    private String mailUsername;
+
+    @Value("${spring.mail.password:}")
+    private String mailPassword;
+
+    @Value("${app.mail.password-reset.dev-log-link:false}")
+    private boolean devLogLink;
+
+    public PasswordResetService(
+            UserRepo userRepository,
+            PasswordResetTokenRepository tokenRepository,
+            JavaMailSender mailSender,
+            PasswordEncoder passwordEncoder) {
+        this.userRepository = userRepository;
+        this.tokenRepository = tokenRepository;
+        this.mailSender = mailSender;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    @Transactional
+    public void sendResetLink(String rawEmail) {
+        if (rawEmail == null || rawEmail.isBlank()) {
+            return;
+        }
+        String normalizedEmail = rawEmail.trim();
+
+        userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
+            tokenRepository.deleteByUserId(user.getId());
+
+            String rawToken = generateSecureToken();
+            PasswordResetToken resetToken = new PasswordResetToken();
+            resetToken.setUserId(user.getId());
+            resetToken.setTokenHash(sha256(rawToken));
+            resetToken.setExpiresAt(Instant.now().plus(TOKEN_TTL));
+            tokenRepository.save(resetToken);
+
+            String separator = resetUrlBase.contains("?") ? "&" : "?";
+            String resetLink = resetUrlBase + separator + "token=" + rawToken;
+
+            boolean mailConfigured = mailUsername != null && !mailUsername.isBlank()
+                    && mailPassword != null && !mailPassword.isBlank();
+
+            if (!mailConfigured && devLogLink) {
+                log.info("[DEV FALLBACK] Password reset link for {}: {}", user.getEmail(), resetLink);
+                return;
+            }
+
+            SimpleMailMessage message = new SimpleMailMessage();
+            if (fromAddress != null && !fromAddress.isBlank()) {
+                message.setFrom(fromAddress);
+            }
+            message.setTo(user.getEmail());
+            message.setSubject("Reset your password");
+            message.setText(
+                    "We received a request to reset your password.\n\n"
+                            + "Click the link below to set a new password (valid for 20 minutes):\n"
+                            + resetLink
+                            + "\n\nIf you didn't request this, you can safely ignore this email."
+            );
+            mailSender.send(message);
+        });
+    }
+
+    @Transactional
+    public void resetPassword(String rawToken, String newPassword) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new IllegalArgumentException("Invalid or expired reset token");
+        }
+
+        PasswordResetToken record = tokenRepository
+                .findByTokenHash(sha256(rawToken.trim()))
+                .orElseThrow(() -> new IllegalArgumentException("Invalid or expired reset token"));
+
+        Instant now = Instant.now();
+        if (record.getUsedAt() != null || now.isAfter(record.getExpiresAt())) {
+            throw new IllegalArgumentException("Invalid or expired reset token");
+        }
+
+        UserEntity user = userRepository.findById(record.getUserId())
+                .orElseThrow(() -> new IllegalArgumentException("User account not found"));
+
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+
+        record.setUsedAt(now);
+        tokenRepository.save(record);
+    }
+
+    private String generateSecureToken() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private String sha256(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Failed to hash reset token", e);
+        }
+    }
+}

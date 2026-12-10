@@ -1,0 +1,31 @@
+# ==========================================
+# 1. Build Stage
+# ==========================================
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /app
+
+COPY pom.xml .
+RUN mvn -B dependency:go-offline
+
+COPY src ./src
+RUN mvn -B clean package -DskipTests
+
+# ==========================================
+# 2. Runtime Stage
+# ==========================================
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+
+# Create a non-root user for production security
+RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+
+COPY --from=build /app/target/*.jar /app/app.jar
+RUN chown appuser:appgroup /app/app.jar
+
+USER appuser
+EXPOSE 8080
+
+# Tune container memory & pass runtime flags via JAVA_OPTS if needed
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
