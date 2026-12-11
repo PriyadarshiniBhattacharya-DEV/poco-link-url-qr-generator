@@ -4,11 +4,14 @@ import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.entity.Pass
 import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.entity.UserEntity;
 import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.repository.PasswordResetTokenRepository;
 import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.repository.UserRepo;
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +30,7 @@ public class PasswordResetService {
 
     private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
     private static final Duration TOKEN_TTL = Duration.ofMinutes(20);
+    private static final int MIN_PASSWORD_LENGTH = 8;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepo userRepository;
@@ -37,7 +41,7 @@ public class PasswordResetService {
     @Value("${app.frontend.reset-url}")
     private String resetUrlBase;
 
-    @Value("${app.mail.from:no-reply@example.com}")
+    @Value("${app.mail.from:${spring.mail.username}}")
     private String fromAddress;
 
     @Value("${spring.mail.username:}")
@@ -60,12 +64,24 @@ public class PasswordResetService {
         this.passwordEncoder = passwordEncoder;
     }
 
+    @PostConstruct
+    void validateMailConfiguration() {
+        if (resetUrlBase == null || resetUrlBase.isBlank()) {
+            throw new IllegalStateException("app.frontend.reset-url must be configured");
+        }
+        if (!devLogLink && (mailUsername.isBlank() || mailPassword.isBlank())) {
+            throw new IllegalStateException(
+                    "MAIL_USERNAME and MAIL_APP_PASSWORD must be configured when dev-log-link is false"
+            );
+        }
+    }
+
     @Transactional
     public void sendResetLink(String rawEmail) {
         if (rawEmail == null || rawEmail.isBlank()) {
             return;
         }
-        String normalizedEmail = rawEmail.trim();
+        String normalizedEmail = rawEmail.trim().toLowerCase();
 
         userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
             tokenRepository.deleteByUserId(user.getId());
@@ -80,20 +96,22 @@ public class PasswordResetService {
             String separator = resetUrlBase.contains("?") ? "&" : "?";
             String resetLink = resetUrlBase + separator + "token=" + rawToken;
 
-            boolean mailConfigured = mailUsername != null && !mailUsername.isBlank()
-                    && mailPassword != null && !mailPassword.isBlank();
-
-            if (!mailConfigured && devLogLink) {
-                log.info("[DEV FALLBACK] Password reset link for {}: {}", user.getEmail(), resetLink);
+            if (devLogLink) {
+                log.info("[DEV FALLBACK] Password reset link generated for userId={}", user.getId());
                 return;
             }
 
+            sendEmailAsync(user.getEmail(), resetLink);
+        });
+    }
+
+    @Async
+    public void sendEmailAsync(String recipientEmail, String resetLink) {
+        try {
             SimpleMailMessage message = new SimpleMailMessage();
-            if (fromAddress != null && !fromAddress.isBlank()) {
-                message.setFrom(fromAddress);
-            }
-            message.setTo(user.getEmail());
-            message.setSubject("Reset your password");
+            message.setFrom(fromAddress);
+            message.setTo(recipientEmail);
+            message.setSubject("Reset your POCO-LINK password");
             message.setText(
                     "We received a request to reset your password.\n\n"
                             + "Click the link below to set a new password (valid for 20 minutes):\n"
@@ -101,13 +119,18 @@ public class PasswordResetService {
                             + "\n\nIf you didn't request this, you can safely ignore this email."
             );
             mailSender.send(message);
-        });
+        } catch (MailException ex) {
+            log.error("Failed to send password reset email: {}", ex.getMessage(), ex);
+        }
     }
 
     @Transactional
     public void resetPassword(String rawToken, String newPassword) {
         if (rawToken == null || rawToken.isBlank()) {
             throw new IllegalArgumentException("Invalid or expired reset token");
+        }
+        if (newPassword == null || newPassword.isBlank() || newPassword.length() < MIN_PASSWORD_LENGTH) {
+            throw new IllegalArgumentException("Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
         }
 
         PasswordResetToken record = tokenRepository

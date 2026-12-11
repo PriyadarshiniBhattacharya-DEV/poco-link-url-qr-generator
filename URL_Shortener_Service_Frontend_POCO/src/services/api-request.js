@@ -13,6 +13,16 @@ export function buildApiUrl(path = "") {
   return `${cleanBase}/${cleanPath}`;
 }
 
+function extractBackendMessage(data, status) {
+  if (typeof data === "object" && data !== null && typeof data.message === "string" && data.message.trim()) {
+    return data.message.trim();
+  }
+  if (typeof data === "string" && data.trim()) {
+    return data.trim();
+  }
+  return `Request failed with status ${status}`;
+}
+
 export async function apiRequest(path, options = {}) {
   const {
     headers: customHeaders,
@@ -52,18 +62,6 @@ export async function apiRequest(path, options = {}) {
       signal: controller.signal,
     });
 
-    if ((response.status === 401 || response.status === 403) && !skipAuthExpiry) {
-      if (response.status === 401) {
-        onUnauthorizedCallback?.();
-      }
-      const err = new Error(
-        response.status === 401 ? "Session expired" : "Access denied"
-      );
-      err.status = response.status;
-      err.isAuthExpired = response.status === 401;
-      throw err;
-    }
-
     const contentType = response.headers.get("content-type") || "";
     let data = null;
     if (contentType.includes("application/json")) {
@@ -76,16 +74,24 @@ export async function apiRequest(path, options = {}) {
         }
       }
     } else {
-      data = await response.text();
+      const text = await response.text();
+      data = text || null;
     }
 
     if (!response.ok) {
-      const message =
-        typeof data === "object" && data !== null && data.message
-          ? data.message
-          : `Request failed with status ${response.status}`;
+      const message = extractBackendMessage(data, response.status);
+      const isAuthError = response.status === 401 || response.status === 403;
+
+      if (isAuthError && !skipAuthExpiry) {
+        if (response.status === 401) {
+          onUnauthorizedCallback?.();
+        }
+      }
+
       const err = new Error(message);
       err.status = response.status;
+      err.data = data;
+      err.isAuthExpired = response.status === 401 && !skipAuthExpiry;
       throw err;
     }
 

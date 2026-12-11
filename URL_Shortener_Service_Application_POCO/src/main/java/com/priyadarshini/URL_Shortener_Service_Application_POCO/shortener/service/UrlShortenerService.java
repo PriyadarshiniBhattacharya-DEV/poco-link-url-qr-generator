@@ -8,6 +8,8 @@ import com.priyadarshini.URL_Shortener_Service_Application_POCO.shortener.entity
 import com.priyadarshini.URL_Shortener_Service_Application_POCO.shortener.repository.UrlShortenerRepo;
 import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.entity.UserEntity;
 import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.repository.UserRepo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+
 
 @Service
 public class UrlShortenerService {
@@ -31,6 +34,8 @@ public class UrlShortenerService {
     private final QrCodeGeneratorRepo qrCodeGeneratorRepo;
     private final ShortCodeGeneratorService codeGenerator;
     private final RedirectionRedisService redirectionRedisService;
+
+    private static final Logger log = LoggerFactory.getLogger(UrlShortenerService.class);
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -277,7 +282,7 @@ public class UrlShortenerService {
         try {
             redirectionRedisService.cacheUrl(shortCode, originalUrl);
         } catch (Exception ignored) {
-            // Keep link creation resilient if Redis is temporarily unreachable
+            log.warn("Failed to cache shortCode '{}' in Redis: {}", shortCode, ignored.getMessage());
         }
     }
 

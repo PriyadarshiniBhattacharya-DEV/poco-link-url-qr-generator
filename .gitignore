@@ -1,0 +1,7 @@
+@"
+# Environment files
+.env
+.env.*
+!.env.example
+"@ | Out-File -FilePath .gitignore -Encoding utf8 -Append
+git check-ignore -v .env
