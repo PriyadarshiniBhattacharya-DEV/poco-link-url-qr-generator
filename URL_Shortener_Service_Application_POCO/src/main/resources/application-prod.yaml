@@ -17,6 +17,9 @@ app:
     reset-url: ${APP_FRONTEND_RESET_URL}
   mail:
     from: ${MAIL_FROM}
+    sender-name: ${MAIL_SENDER_NAME:POCO-LINK}
+    brevo:
+      api-key: ${BREVO_API_KEY:}
     password-reset:
       dev-log-link: false
 

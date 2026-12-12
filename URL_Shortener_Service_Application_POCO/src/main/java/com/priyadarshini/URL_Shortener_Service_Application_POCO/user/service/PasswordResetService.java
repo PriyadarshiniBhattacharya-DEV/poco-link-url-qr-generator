@@ -8,13 +8,13 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -24,6 +24,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class PasswordResetService {
@@ -32,23 +34,24 @@ public class PasswordResetService {
     private static final Duration TOKEN_TTL = Duration.ofMinutes(20);
     private static final int MIN_PASSWORD_LENGTH = 8;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final String BREVO_EMAILS_URL = "https://api.brevo.com/v3/smtp/email";
 
     private final UserRepo userRepository;
     private final PasswordResetTokenRepository tokenRepository;
-    private final JavaMailSender mailSender;
     private final PasswordEncoder passwordEncoder;
+    private final RestClient restClient;
 
     @Value("${app.frontend.reset-url}")
     private String resetUrlBase;
 
-    @Value("${app.mail.from:${spring.mail.username}}")
+    @Value("${app.mail.from:}")
     private String fromAddress;
 
-    @Value("${spring.mail.username:}")
-    private String mailUsername;
+    @Value("${app.mail.sender-name:POCO-LINK}")
+    private String senderName;
 
-    @Value("${spring.mail.password:}")
-    private String mailPassword;
+    @Value("${app.mail.brevo.api-key:}")
+    private String brevoApiKey;
 
     @Value("${app.mail.password-reset.dev-log-link:false}")
     private boolean devLogLink;
@@ -56,12 +59,11 @@ public class PasswordResetService {
     public PasswordResetService(
             UserRepo userRepository,
             PasswordResetTokenRepository tokenRepository,
-            JavaMailSender mailSender,
             PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
-        this.mailSender = mailSender;
         this.passwordEncoder = passwordEncoder;
+        this.restClient = RestClient.create();
     }
 
     @PostConstruct
@@ -69,9 +71,9 @@ public class PasswordResetService {
         if (resetUrlBase == null || resetUrlBase.isBlank()) {
             throw new IllegalStateException("app.frontend.reset-url must be configured");
         }
-        if (!devLogLink && (mailUsername.isBlank() || mailPassword.isBlank())) {
+        if (!devLogLink && (brevoApiKey == null || brevoApiKey.isBlank() || fromAddress == null || fromAddress.isBlank())) {
             throw new IllegalStateException(
-                    "MAIL_USERNAME and MAIL_APP_PASSWORD must be configured when dev-log-link is false"
+                    "BREVO_API_KEY and MAIL_FROM must be configured when dev-log-link is false"
             );
         }
     }
@@ -108,19 +110,32 @@ public class PasswordResetService {
     @Async
     public void sendEmailAsync(String recipientEmail, String resetLink) {
         try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromAddress);
-            message.setTo(recipientEmail);
-            message.setSubject("Reset your POCO-LINK password");
-            message.setText(
-                    "We received a request to reset your password.\n\n"
-                            + "Click the link below to set a new password (valid for 20 minutes):\n"
-                            + resetLink
-                            + "\n\nIf you didn't request this, you can safely ignore this email."
+            String textBody = "We received a request to reset your password.\n\n"
+                    + "Click the link below to set a new password (valid for 20 minutes):\n"
+                    + resetLink
+                    + "\n\nIf you didn't request this, you can safely ignore this email.";
+
+            Map<String, Object> payload = Map.of(
+                    "sender", Map.of(
+                            "name", senderName,
+                            "email", fromAddress
+                    ),
+                    "to", List.of(Map.of("email", recipientEmail)),
+                    "subject", "Reset your POCO-LINK password",
+                    "textContent", textBody
             );
-            mailSender.send(message);
-        } catch (MailException ex) {
-            log.error("Failed to send password reset email: {}", ex.getMessage(), ex);
+
+            restClient.post()
+                    .uri(BREVO_EMAILS_URL)
+                    .header("api-key", brevoApiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            log.info("Password reset email dispatched via Brevo API");
+        } catch (RestClientException ex) {
+            log.error("Failed to send password reset email via Brevo API: {}", ex.getMessage(), ex);
         }
     }
 

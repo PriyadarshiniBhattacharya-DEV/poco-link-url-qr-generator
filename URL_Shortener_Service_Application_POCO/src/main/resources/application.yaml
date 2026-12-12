@@ -13,8 +13,11 @@ app:
     reset-url: ${APP_FRONTEND_RESET_URL:http://localhost:5173/reset-password}
   mail:
     from: ${MAIL_FROM:no-reply@example.com}
+    sender-name: ${MAIL_SENDER_NAME:POCO-LINK}
+    brevo:
+      api-key: ${BREVO_API_KEY:}
     password-reset:
-      dev-log-link: ${DEV_LOG_RESET_LINK:false}
+      dev-log-link: false
 spring:
   application:
     name: URL_Shortener_Service_Application_POCO
