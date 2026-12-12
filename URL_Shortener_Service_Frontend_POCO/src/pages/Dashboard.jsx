@@ -180,8 +180,8 @@ export default function DashboardPage() {
                 }}
               >
                 {isLoggedIn
-                  ? `Welcome back, ${displayName} ✨`
-                  : "✨ Fast & Reliable URL Shortener"}
+                  ? `Welcome back, ${displayName}`
+                  : "Fast & Reliable URL Shortener"}
               </span>
 
               <h1
@@ -191,7 +191,7 @@ export default function DashboardPage() {
                 Shorten Your Links with{" "}
                 <span
                   style={{
-                    background: "linear-gradient(90deg, #7c3aed, #2563eb, #db2777)",
+                    background: "linear-gradient(90deg, #9170c9, #6483c5, #db2777)",
                     WebkitBackgroundClip: "text",
                     WebkitTextFillColor: "transparent",
                   }}
@@ -262,7 +262,7 @@ export default function DashboardPage() {
                       className="btn px-4 fw-semibold text-white"
                       disabled={loading || authLoading}
                       style={{
-                        background: "linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%)",
+                        background: "linear-gradient(135deg, #5c6bf6 0%, #f380b6 100%)",
                         borderColor: "#7c3aed",
                         borderTopRightRadius: "0.85rem",
                         borderBottomRightRadius: "0.85rem",

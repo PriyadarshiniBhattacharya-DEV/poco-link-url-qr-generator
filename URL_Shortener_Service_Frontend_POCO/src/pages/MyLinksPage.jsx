@@ -520,7 +520,7 @@ export default function MyLinksPage() {
                         null;
                       const isDeleting = busyId === `del_url_${link.shortCode}`;
                       const qrTargetParam = encodeURIComponent(
-                        link.originalUrl || resolvedShortUrl || ""
+                        resolvedShortUrl || link.originalUrl || ""
                       );
 
                       return (

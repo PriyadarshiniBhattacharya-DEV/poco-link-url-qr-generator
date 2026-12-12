@@ -238,10 +238,10 @@ public class UserController {
     private ResponseCookie buildJwtCookie(String token) {
         return ResponseCookie.from("JWT_TOKEN", token)
                 .httpOnly(true)
-                .secure(true)
+                .secure(false)
                 .path("/")
                 .maxAge(Duration.ofHours(24))
-                .sameSite("None")
+                .sameSite("Lax")
                 .build();
     }
 

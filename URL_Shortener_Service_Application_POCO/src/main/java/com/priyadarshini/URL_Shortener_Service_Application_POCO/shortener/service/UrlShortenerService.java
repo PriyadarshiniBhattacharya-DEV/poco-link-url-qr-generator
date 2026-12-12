@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-
 @Service
 public class UrlShortenerService {
 
@@ -185,6 +184,9 @@ public class UrlShortenerService {
             LocalDateTime now) {
         if (urlEntity.getQrCode() == null) {
             Optional<QrCodeEntity> existingQr = findExistingQrForTarget(targetUrl, user, guestToken, now);
+            if (existingQr.isEmpty() && urlEntity.getShortCode() != null && !urlEntity.getShortCode().isBlank()) {
+                existingQr = findExistingQrForTarget(buildShortUrl(urlEntity.getShortCode()), user, guestToken, now);
+            }
             if (existingQr.isPresent()) {
                 QrCodeEntity qr = existingQr.get();
                 if (user != null) {
@@ -192,8 +194,8 @@ public class UrlShortenerService {
                     qr.setGuestIdentifier(null);
                     qr.setExpiresAt(null);
                 }
-                qr.setShortUrl(urlEntity);
-                urlEntity.setQrCode(qr);
+                QrCodeEntity savedQr = qrCodeGeneratorRepo.saveAndFlush(qr);
+                urlEntity.setQrCode(savedQr);
             }
         }
         return urlRepository.saveAndFlush(urlEntity);
@@ -246,9 +248,7 @@ public class UrlShortenerService {
         if (url == null) {
             return null;
         }
-        Long qrId = (url.getQrCode() != null)
-                ? url.getQrCode().getId()
-                : qrCodeGeneratorRepo.findByShortUrl_Id(url.getId()).map(QrCodeEntity::getId).orElse(null);
+        Long qrId = (url.getQrCode() != null) ? url.getQrCode().getId() : null;
         return new ShortUrlResponse(
                 url.getId(),
                 url.getOriginalUrl(),

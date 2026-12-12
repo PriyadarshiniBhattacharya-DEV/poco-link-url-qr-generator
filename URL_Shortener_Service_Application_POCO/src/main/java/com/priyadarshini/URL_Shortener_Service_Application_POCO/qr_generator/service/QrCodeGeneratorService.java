@@ -24,6 +24,7 @@ import java.net.URI;
 import java.security.Principal;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -78,39 +79,46 @@ public class QrCodeGeneratorService {
 
         LocalDateTime now = LocalDateTime.now();
 
-        // 1. Check if URL points to an owned POCO-LINK short URL
+        // 1. Check urls table first (by short link or by original URL)
         Optional<UrlShortenerEntity> matchedShortUrl = matchOwnedShortUrl(normalizedUrl, user, resolvedGuest, now);
+        if (matchedShortUrl.isEmpty()) {
+            matchedShortUrl = findMatchingShortUrlForOriginal(normalizedUrl, user, resolvedGuest, now);
+        }
+
         if (matchedShortUrl.isPresent()) {
             UrlShortenerEntity linkedUrl = matchedShortUrl.get();
             String expectedShortLink = buildShortLink(linkedUrl.getShortCode());
+            String originalTargetUrl = (linkedUrl.getOriginalUrl() != null && !linkedUrl.getOriginalUrl().isBlank())
+                    ? linkedUrl.getOriginalUrl().trim()
+                    : expectedShortLink;
 
+            // Search qr_codes table via linkedUrl, original URL, or short link
             QrCodeEntity existingQr = findExistingQrForShortUrl(linkedUrl, user, resolvedGuest, now);
+            if (existingQr == null) {
+                existingQr = findExistingDirectQr(originalTargetUrl, user, resolvedGuest, now).orElse(null);
+            }
             if (existingQr == null) {
                 existingQr = findExistingDirectQr(expectedShortLink, user, resolvedGuest, now).orElse(null);
             }
 
             if (existingQr != null) {
-                syncQrOwnershipAndLink(existingQr, linkedUrl, expectedShortLink, user, resolvedGuest, now);
-                urlShortenerRepo.saveAndFlush(linkedUrl);
-                QrCodeEntity persistedQr = resolvePersistedQr(linkedUrl, existingQr);
-                ensureScanEncodedImage(persistedQr, expectedShortLink);
-                return toResponse(qrCodeGeneratorRepo.saveAndFlush(persistedQr));
+                existingQr.setTargetUrl(originalTargetUrl);
+                return linkAndPersistQrWithShortUrl(
+                        existingQr, linkedUrl, originalTargetUrl, user, resolvedGuest, now
+                );
             }
 
             enforceGuestLimitIfNeeded(user, resolvedGuest, now);
 
             QrCodeEntity qrCode = new QrCodeEntity();
-            qrCode.setTargetUrl(expectedShortLink);
-            qrCode.setQrImageData(generatePngBytes(expectedShortLink));
-            syncQrOwnershipAndLink(qrCode, linkedUrl, expectedShortLink, user, resolvedGuest, now);
-
-            urlShortenerRepo.saveAndFlush(linkedUrl);
-            QrCodeEntity persistedQr = resolvePersistedQr(linkedUrl, qrCode);
-            ensureScanEncodedImage(persistedQr, expectedShortLink);
-            return toResponse(qrCodeGeneratorRepo.saveAndFlush(persistedQr));
+            qrCode.setTargetUrl(originalTargetUrl);
+            qrCode.setQrImageData(generatePngBytes(originalTargetUrl));
+            return linkAndPersistQrWithShortUrl(
+                    qrCode, linkedUrl, originalTargetUrl, user, resolvedGuest, now
+            );
         }
 
-        // 2. Direct (non-short-link) URL: reuse existing QR for this owner if present
+        // 2. Not in urls table yet: check if qr_codes table already has a matching QR for this URL
         Optional<QrCodeEntity> existingDirectQr = findExistingDirectQr(normalizedUrl, user, resolvedGuest, now);
         if (existingDirectQr.isPresent()) {
             QrCodeEntity existing = existingDirectQr.get();
@@ -157,7 +165,14 @@ public class QrCodeGeneratorService {
         }
 
         String shortLink = buildShortLink(shortUrl.getShortCode());
+        String originalTargetUrl = (shortUrl.getOriginalUrl() != null && !shortUrl.getOriginalUrl().isBlank())
+                ? shortUrl.getOriginalUrl().trim()
+                : shortLink;
+
         QrCodeEntity existing = findExistingQrForShortUrl(shortUrl, currentUser, shortUrl.getGuestIdentifier(), now);
+        if (existing == null && shortUrl.getOriginalUrl() != null && !shortUrl.getOriginalUrl().isBlank()) {
+            existing = findExistingDirectQr(originalTargetUrl, currentUser, shortUrl.getGuestIdentifier(), now).orElse(null);
+        }
         if (existing == null) {
             existing = findExistingDirectQr(shortLink, currentUser, shortUrl.getGuestIdentifier(), now).orElse(null);
         }
@@ -165,22 +180,91 @@ public class QrCodeGeneratorService {
         UserEntity effectiveOwner = (currentUser != null) ? currentUser : shortUrl.getUser();
 
         if (existing != null) {
-            syncQrOwnershipAndLink(existing, shortUrl, shortLink, effectiveOwner, shortUrl.getGuestIdentifier(), now);
-            urlShortenerRepo.saveAndFlush(shortUrl);
-            QrCodeEntity persistedQr = resolvePersistedQr(shortUrl, existing);
-            ensureScanEncodedImage(persistedQr, shortLink);
-            return toResponse(qrCodeGeneratorRepo.saveAndFlush(persistedQr));
+            existing.setTargetUrl(originalTargetUrl);
+            return linkAndPersistQrWithShortUrl(
+                    existing, shortUrl, originalTargetUrl, effectiveOwner, shortUrl.getGuestIdentifier(), now
+            );
         }
 
         QrCodeEntity qrCode = new QrCodeEntity();
-        qrCode.setTargetUrl(shortLink);
-        qrCode.setQrImageData(generatePngBytes(shortLink));
-        syncQrOwnershipAndLink(qrCode, shortUrl, shortLink, effectiveOwner, shortUrl.getGuestIdentifier(), now);
+        qrCode.setTargetUrl(originalTargetUrl);
+        qrCode.setQrImageData(generatePngBytes(originalTargetUrl));
+        return linkAndPersistQrWithShortUrl(
+                qrCode, shortUrl, originalTargetUrl, effectiveOwner, shortUrl.getGuestIdentifier(), now
+        );
+    }
 
+    private QrCodeResponse linkAndPersistQrWithShortUrl(
+            QrCodeEntity qrCode,
+            UrlShortenerEntity shortUrl,
+            String targetUrl,
+            UserEntity user,
+            String guestToken,
+            LocalDateTime now) {
+        if (targetUrl != null && !targetUrl.isBlank()) {
+            qrCode.setTargetUrl(targetUrl.trim());
+        } else if (qrCode.getTargetUrl() == null || qrCode.getTargetUrl().isBlank()) {
+            qrCode.setTargetUrl(buildShortLink(shortUrl.getShortCode()));
+        }
+        if (qrCode.getQrImageData() == null || qrCode.getQrImageData().length == 0) {
+            qrCode.setQrImageData(generatePngBytes(qrCode.getTargetUrl()));
+        }
+        applyOwner(qrCode, user, guestToken, now, shortUrl.getExpiresAt());
+
+        // 1. Save QR first so it has a generated ID
+        QrCodeEntity savedQr = qrCodeGeneratorRepo.saveAndFlush(qrCode);
+
+        // 2. Encode scan URL containing the persisted QR ID and flush
+        ensureScanEncodedImage(savedQr, qrCode.getTargetUrl());
+        savedQr = qrCodeGeneratorRepo.saveAndFlush(savedQr);
+
+        // 3. Synchronize both sides and flush owning UrlShortenerEntity (urls.qr_code_id)
+        shortUrl.setQrCode(savedQr);
         urlShortenerRepo.saveAndFlush(shortUrl);
-        QrCodeEntity persistedQr = resolvePersistedQr(shortUrl, qrCode);
-        ensureScanEncodedImage(persistedQr, shortLink);
-        return toResponse(qrCodeGeneratorRepo.saveAndFlush(persistedQr));
+
+        return toResponse(savedQr);
+    }
+
+    private Optional<UrlShortenerEntity> findMatchingShortUrlForOriginal(
+            String originalUrl,
+            UserEntity currentUser,
+            String guestToken,
+            LocalDateTime now) {
+        List<UrlShortenerEntity> candidates = urlShortenerRepo.findAllByOriginalUrl(originalUrl);
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+
+        if (currentUser != null) {
+            Optional<UrlShortenerEntity> owned = candidates.stream()
+                    .filter(u -> u.getUser() != null && u.getUser().getId().equals(currentUser.getId()))
+                    .filter(u -> u.getExpiresAt() == null || u.getExpiresAt().isAfter(now))
+                    .findFirst();
+            if (owned.isPresent()) {
+                return owned;
+            }
+
+            Optional<UrlShortenerEntity> claimable = candidates.stream()
+                    .filter(u -> u.getUser() == null
+                            && guestToken != null
+                            && guestToken.equals(u.getGuestIdentifier()))
+                    .filter(u -> u.getExpiresAt() == null || u.getExpiresAt().isAfter(now))
+                    .findFirst();
+            if (claimable.isPresent()) {
+                UrlShortenerEntity url = claimable.get();
+                url.setUser(currentUser);
+                url.setGuestIdentifier(null);
+                url.setExpiresAt(null);
+                return Optional.of(urlShortenerRepo.saveAndFlush(url));
+            }
+        } else if (guestToken != null && !guestToken.isBlank()) {
+            return candidates.stream()
+                    .filter(u -> u.getUser() == null && guestToken.equals(u.getGuestIdentifier()))
+                    .filter(u -> u.getExpiresAt() == null || u.getExpiresAt().isAfter(now))
+                    .findFirst();
+        }
+
+        return Optional.empty();
     }
 
     @Transactional(readOnly = true)
@@ -198,16 +282,6 @@ public class QrCodeGeneratorService {
         }
         return qrCodeGeneratorRepo.findByShortUrl_Id(shortUrlId)
                 .orElseThrow(() -> new IllegalArgumentException("No QR code found for this shortened URL."));
-    }
-
-    private QrCodeEntity resolvePersistedQr(UrlShortenerEntity shortUrl, QrCodeEntity fallback) {
-        if (shortUrl.getQrCode() != null && shortUrl.getQrCode().getId() != null) {
-            return shortUrl.getQrCode();
-        }
-        if (shortUrl.getId() != null) {
-            return qrCodeGeneratorRepo.findByShortUrl_Id(shortUrl.getId()).orElse(fallback);
-        }
-        return fallback;
     }
 
     private void ensureScanEncodedImage(QrCodeEntity qrCode, String fallbackContent) {
@@ -245,22 +319,22 @@ public class QrCodeGeneratorService {
             return linkedUrl.getQrCode();
         }
 
-        Optional<QrCodeEntity> byShortUrlId = qrCodeGeneratorRepo.findByShortUrl_Id(linkedUrl.getId());
-        if (byShortUrlId.isPresent()) {
-            return byShortUrlId.get();
-        }
-
-        String expectedShortLink = buildShortLink(linkedUrl.getShortCode());
-        Optional<QrCodeEntity> byShortLink = findExistingDirectQr(expectedShortLink, user, guestToken, now);
-        if (byShortLink.isPresent()) {
-            return byShortLink.get();
+        if (linkedUrl.getId() != null) {
+            Optional<QrCodeEntity> byShortUrlId = qrCodeGeneratorRepo.findByShortUrl_Id(linkedUrl.getId());
+            if (byShortUrlId.isPresent()) {
+                return byShortUrlId.get();
+            }
         }
 
         if (linkedUrl.getOriginalUrl() != null && !linkedUrl.getOriginalUrl().isBlank()) {
-            return findExistingDirectQr(linkedUrl.getOriginalUrl().trim(), user, guestToken, now).orElse(null);
+            Optional<QrCodeEntity> byOriginal = findExistingDirectQr(linkedUrl.getOriginalUrl().trim(), user, guestToken, now);
+            if (byOriginal.isPresent()) {
+                return byOriginal.get();
+            }
         }
 
-        return null;
+        String expectedShortLink = buildShortLink(linkedUrl.getShortCode());
+        return findExistingDirectQr(expectedShortLink, user, guestToken, now).orElse(null);
     }
 
     private Optional<QrCodeEntity> findExistingDirectQr(
@@ -276,27 +350,6 @@ public class QrCodeGeneratorService {
                     .filter(qr -> qr.getExpiresAt() == null || qr.getExpiresAt().isAfter(now));
         }
         return Optional.empty();
-    }
-
-    private void syncQrOwnershipAndLink(
-            QrCodeEntity qrCode,
-            UrlShortenerEntity linkedUrl,
-            String defaultTargetUrl,
-            UserEntity user,
-            String guestToken,
-            LocalDateTime now) {
-        if (qrCode.getTargetUrl() == null || qrCode.getTargetUrl().isBlank()) {
-            qrCode.setTargetUrl(defaultTargetUrl);
-        }
-        if (qrCode.getQrImageData() == null || qrCode.getQrImageData().length == 0) {
-            String initialPayload = (qrCode.getId() != null)
-                    ? buildQrScanUrl(qrCode.getId())
-                    : defaultTargetUrl;
-            qrCode.setQrImageData(generatePngBytes(initialPayload));
-        }
-        applyOwner(qrCode, user, guestToken, now, linkedUrl.getExpiresAt());
-        qrCode.setShortUrl(linkedUrl);
-        linkedUrl.setQrCode(qrCode);
     }
 
     private void applyOwner(
