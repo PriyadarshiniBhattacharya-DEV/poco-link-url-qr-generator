@@ -68,7 +68,7 @@ Configure these values in your deployment environment (avoid committing real sec
 
 ## Scheduled Cleanup via Upstash QStash
 
-* **Target URL:** `https://poco-link-url-qr-generator.onrender.com/internal/purge-expired`
+* **Target URL:** `https://poco-link.onrender.com/internal/purge-expired`
 * **HTTP Method:** `POST`
 * **Schedule:** Daily at 2:00 AM IST (`0 2 * * *` in `Asia/Kolkata`)
 * **Forwarded Auth Header:** `Upstash-Forward-X-Cleanup-Token` set to the same value as `APP_CLEANUP_CRON_TOKEN` (QStash forwards `X-Cleanup-Token` to the Spring Boot endpoint).
