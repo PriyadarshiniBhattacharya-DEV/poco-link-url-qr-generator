@@ -5,7 +5,7 @@ POCO-LINK is a full-stack web application for creating short links, generating Q
 ## Live Deployment
 
 * **Frontend (Vercel):** https://poco-link-url-qr-generator-six.vercel.app
-* **Backend API (Render):** https://poco-link-url-qr-generator.onrender.com
+* **Backend API (Render):** https://poco-link.onrender.com
 
 ## Tech Stack
 
