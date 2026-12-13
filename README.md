@@ -39,7 +39,7 @@ Configure these values in your deployment environment (avoid committing real sec
 
 | Variable | Description |
 | :--- | :--- |
-| `VITE_API_BASE_URL` | Base URL of the backend API (e.g., `https://poco-link-url-qr-generator.onrender.com`) |
+| `VITE_API_BASE_URL` | Base URL of the backend API (e.g., `https://poco-link.onrender.com`) |
 
 ## Running Locally
 
