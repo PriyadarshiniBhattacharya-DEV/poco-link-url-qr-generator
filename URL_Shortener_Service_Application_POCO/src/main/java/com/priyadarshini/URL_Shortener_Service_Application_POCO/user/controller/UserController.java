@@ -10,6 +10,7 @@ import com.priyadarshini.URL_Shortener_Service_Application_POCO.user.service.Use
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -39,6 +40,12 @@ public class UserController {
             "image/jpeg", "image/png", "image/webp"
     );
     private static final long MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB
+
+    @Value("${app.cookie.cookieSecure}")
+    private boolean cookieSecure;
+
+    @Value("${app.cookie.cookieSameSite}")
+    private String cookieSameSite;
 
     public UserController(UserService userService, PasswordResetService passwordResetService, JwtTokenProvider jwtTokenProvider) {
         this.userService = userService;
@@ -224,10 +231,10 @@ public class UserController {
     public ResponseEntity<?> logoutUser(@RequestBody(required = false) Map<String, String> requestBody) {
         ResponseCookie clearedCookie = ResponseCookie.from("JWT_TOKEN", "")
                 .httpOnly(true)
-                .secure(false) // set to true in production over HTTPS
+                .secure(cookieSecure) // set to true in production over HTTPS
                 .path("/")
                 .maxAge(Duration.ZERO)
-                .sameSite("Lax")
+                .sameSite(cookieSameSite)
                 .build();
 
         return ResponseEntity.ok()
@@ -238,10 +245,10 @@ public class UserController {
     private ResponseCookie buildJwtCookie(String token) {
         return ResponseCookie.from("JWT_TOKEN", token)
                 .httpOnly(true)
-                .secure(false)
+                .secure(cookieSecure)
                 .path("/")
                 .maxAge(Duration.ofHours(24))
-                .sameSite("Lax")
+                .sameSite(cookieSameSite)
                 .build();
     }
 

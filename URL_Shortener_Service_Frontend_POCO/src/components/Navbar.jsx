@@ -49,6 +49,7 @@ export default function Navbar() {
   const [avatarVersion, setAvatarVersion] = useState(0);
   const [imgFailed, setImgFailed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
@@ -90,6 +91,7 @@ export default function Navbar() {
 
   useEffect(() => {
     setDrawerOpen(false);
+    setMenuOpen(false);
   }, [location.pathname]);
 
   async function handleUserUpdated(updatedUserData, nextVersion = Date.now()) {
@@ -131,6 +133,7 @@ export default function Navbar() {
       setAvatarVersion(0);
       setImgFailed(false);
       setDrawerOpen(false);
+      setMenuOpen(false);
       setLoggingOut(false);
       navigate("/login", { replace: true });
     }
@@ -144,6 +147,42 @@ export default function Navbar() {
   );
   const avatarUrl = hasAvatarFlag ? buildAvatarUrl(avatarVersion) : "";
   const showAvatarImg = Boolean(avatarUrl) && !imgFailed;
+
+  const visibleNavLinks = NAV_LINKS.filter(
+    (link) => !link.authOnly || (!authLoading && isLoggedIn)
+  );
+
+  const renderNavLinkItem = (link, isMobile = false) => (
+    <NavLink
+      key={link.to}
+      to={link.to}
+      end={link.end}
+      onClick={() => {
+        if (isMobile) setMenuOpen(false);
+      }}
+      className={({ isActive }) =>
+        isMobile
+          ? `nav-link py-2 px-2 rounded ${
+              isActive ? "text-white fw-semibold bg-secondary bg-opacity-25" : "text-white-50"
+            }`
+          : `nav-link position-relative px-1 pt-1 pb-2 ${
+              isActive ? "text-white fw-semibold" : "text-white-50"
+            }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <span>{link.label}</span>
+          {!isMobile && isActive && (
+            <span
+              className="position-absolute bottom-0 start-50 translate-middle-x bg-primary rounded-pill"
+              style={{ width: "50px", height: "3px" }}
+            />
+          )}
+        </>
+      )}
+    </NavLink>
+  );
 
   const renderAvatar = (sizePx, fontSizeRem, customSrc = "") => {
     const activeSrc = customSrc || (showAvatarImg ? avatarUrl : "");
@@ -189,41 +228,31 @@ export default function Navbar() {
 
   return (
     <>
-      <nav className="navbar navbar-dark bg-dark px-3">
+      <nav className="navbar navbar-expand-lg navbar-dark bg-dark px-3">
         <div className="container-fluid d-flex align-items-center justify-content-between">
-          <div className="d-flex align-items-center gap-3">
+          {/* Left: Mobile toggle + App brand + Desktop nav links */}
+          <div className="d-flex align-items-center gap-2 gap-lg-3">
+            <button
+              type="button"
+              className="navbar-toggler d-lg-none border-0 px-1"
+              aria-label="Toggle navigation menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <span className="navbar-toggler-icon" />
+            </button>
+
             <Link className="navbar-brand fw-bold m-0" to="/">
               POCO-LINK
             </Link>
-            {NAV_LINKS.filter((link) => !link.authOnly || (!authLoading && isLoggedIn)).map(
-              (link) => (
-                <NavLink
-                  key={link.to}
-                  to={link.to}
-                  end={link.end}
-                  className={({ isActive }) =>
-                    `nav-link position-relative px-1 pt-1 pb-2 ${
-                      isActive ? "text-white fw-semibold" : "text-white-50"
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      <span>{link.label}</span>
-                      {isActive && (
-                        <span
-                          className="position-absolute bottom-0 start-50 translate-middle-x bg-primary rounded-pill"
-                          style={{ width: "50px", height: "3px" }}
-                        />
-                      )}
-                    </>
-                  )}
-                </NavLink>
-              )
-            )}
+
+            <div className="d-none d-lg-flex align-items-center gap-3">
+              {visibleNavLinks.map((link) => renderNavLinkItem(link, false))}
+            </div>
           </div>
 
-          <div className="d-flex align-items-center gap-3">
+          {/* Right: Profile icon + name + auth/logout buttons */}
+          <div className="d-flex align-items-center gap-2 gap-sm-3">
             {authLoading ? (
               <span className="text-white-50 small">Checking session...</span>
             ) : (
@@ -278,6 +307,15 @@ export default function Navbar() {
             )}
           </div>
         </div>
+
+        {/* Vertical mobile dropdown menu (nav links only) */}
+        {menuOpen && (
+          <div className="d-lg-none w-100 mt-2 pt-2 border-top border-secondary">
+            <div className="navbar-nav flex-column gap-1">
+              {visibleNavLinks.map((link) => renderNavLinkItem(link, true))}
+            </div>
+          </div>
+        )}
       </nav>
 
       <ProfileSidebar

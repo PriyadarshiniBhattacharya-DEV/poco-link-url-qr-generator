@@ -22,6 +22,9 @@ app:
       api-key: ${BREVO_API_KEY:}
     password-reset:
       dev-log-link: false
+  cookie:
+    cookieSecure: ${COOKIE_SECURE:false}
+    cookieSameSite: ${COOKIE_SAME_SITE:Lax}
 
 spring:
   datasource:

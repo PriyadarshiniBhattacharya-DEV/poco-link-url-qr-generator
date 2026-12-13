@@ -91,6 +91,8 @@ services:
       - MAIL_APP_PASSWORD=${MAIL_APP_PASSWORD:?Set MAIL_APP_PASSWORD}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
       - JWT_EXPIRATION=${JWT_EXPIRATION:?Set JWT_EXPIRATION}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - COOKIE_SAME_SITE=${COOKIE_SAME_SITE:-Lax}
     depends_on:
       mysql-db:
         condition: service_healthy
